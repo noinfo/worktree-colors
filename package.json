@@ -2,7 +2,7 @@
   "name": "worktree-colors",
   "displayName": "Worktree Colors",
   "description": "Gives every git worktree its own OKLCH-based window border / title bar color without touching the repo's .vscode folder.",
-  "version": "0.5.0",
+  "version": "0.6.1",
   "publisher": "local",
   "license": "MIT",
   "engines": { "vscode": "^1.80.0" },
@@ -14,7 +14,10 @@
       { "command": "worktreeColors.reroll", "title": "Worktree Colors: Re-roll Color" },
       { "command": "worktreeColors.reset", "title": "Worktree Colors: Reset to Default Color" },
       { "command": "worktreeColors.show", "title": "Worktree Colors: Show Current Color" },
-      { "command": "worktreeColors.clear", "title": "Worktree Colors: Remove Colors From This Window" }
+      { "command": "worktreeColors.clear", "title": "Worktree Colors: Remove Colors From This Window" },
+      { "command": "worktreeColors.cleanup", "title": "Worktree Colors: Clean Up Workspace Files of Removed Worktrees" },
+      { "command": "worktreeColors.showLog", "title": "Worktree Colors: Show Log" },
+      { "command": "worktreeColors.revealWorkspaces", "title": "Worktree Colors: Reveal Workspace Files" }
     ],
     "configuration": {
       "title": "Worktree Colors",
@@ -82,6 +85,11 @@
           "type": "boolean", "default": true,
           "scope": "application",
           "markdownDescription": "Remove every color key this extension manages (for example leftovers from Peacock) from the repo's mirrored `workbench.colorCustomizations`, even for targets that aren't enabled. Other repo color customizations are kept."
+        },
+        "worktreeColors.autoCleanup": {
+          "type": "boolean", "default": true,
+          "scope": "application",
+          "description": "On startup, delete generated workspace files whose worktree folder no longer exists."
         },
         "worktreeColors.autoReopen": {
           "type": "boolean", "default": true,

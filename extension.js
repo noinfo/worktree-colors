@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const SEED_PREFIX = 'worktreeColors.seed:';
 const MIRROR_PREFIX = 'worktreeColors.mirrored:';
 const CC = 'workbench.colorCustomizations';
+const UNKNOWN = Symbol('unknown');
 
 /**
  * Which colorCustomizations keys each target controls. Covers every key Peacock writes,
@@ -63,6 +64,7 @@ const ALL_KEYS = (() => {
 // ---------------------------------------------------------------------------
 
 function parseJsonc(text) {
+  text = text.replace(/^\uFEFF/, ''); // editors on Windows like to add a BOM
   let out = '';
   let inStr = false;
   for (let i = 0; i < text.length; ) {
@@ -250,18 +252,61 @@ function merge(existing, keys) {
  *    removed from the repo's colors, even for targets that aren't enabled.
  */
 function buildWorkspaceSettings(current, repo, prevMirrored, colorKeys, replaceRepoColors = true) {
-  const next = { ...(current || {}) };
-  for (const k of prevMirrored) delete next[k];
-  Object.assign(next, repo);
+  const cur = current || {};
+  // Older versions only stored the mirrored key names; their values are unknown.
+  const prev = Array.isArray(prevMirrored)
+    ? Object.fromEntries(prevMirrored.map((k) => [k, UNKNOWN]))
+    : prevMirrored || {};
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-  // `next[CC]` is now either the repo's colors or a local one (mirrored repo colors were removed above).
-  const base = merge(next[CC], null);
-  if (CC in repo) Object.assign(base, replaceRepoColors ? merge(repo[CC], null) : repo[CC]);
+  // Local overrides: keys added to the workspace file by hand (or via the "Workspace" settings tab),
+  // or mirrored keys whose value was changed there since the last sync. These win over the repo.
+  const local = {};
+  for (const [k, v] of Object.entries(cur)) {
+    if (k === CC) continue;
+    if (!(k in prev) || (prev[k] !== UNKNOWN && !same(v, prev[k]))) local[k] = v;
+  }
+  const next = Object.assign({}, repo, local);
+
+  // Colors: the repo's colors (minus managed keys if replaceRepoColors), or local ones if the repo
+  // has none; worktree colors always on top.
+  let base;
+  if (CC in repo) base = replaceRepoColors ? merge(repo[CC], null) : { ...repo[CC] };
+  else base = CC in prev ? {} : merge(cur[CC], null);
   const colors = { ...base, ...colorsOnly(colorKeys) };
   delete next[CC]; // re-added last so the file's key order is stable between syncs
   if (Object.keys(colors).length) next[CC] = colors;
 
-  return { settings: next, mirrored: Object.keys(repo) };
+  return { settings: next, mirrored: { ...repo } };
+}
+
+/**
+ * Deletes generated workspace files whose worktree folder no longer exists.
+ * The file of the current window is left alone.
+ */
+function cleanupStaleWorkspaces(dir, keep) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const removed = [];
+  for (const name of entries) {
+    if (!name.endsWith('.code-workspace')) continue;
+    const file = path.join(dir, name);
+    if (file === keep) continue;
+    try {
+      const folder = parseJsonc(fs.readFileSync(file, 'utf8')).folders?.[0]?.path;
+      if (folder && !fs.existsSync(folder)) {
+        fs.unlinkSync(file);
+        removed.push(name);
+      }
+    } catch {
+      /* unreadable: leave it */
+    }
+  }
+  return removed;
 }
 
 // ---------------------------------------------------------------------------
@@ -301,14 +346,17 @@ async function applyToWorkspace(keys) {
 }
 
 /** Path of the generated .code-workspace file for a worktree, kept in the extension's own storage. */
+const workspacesDir = (context) => path.join(context.globalStorageUri.fsPath, 'workspaces');
+
+/** `<folder name>-<first 8 hex chars of sha1(worktree path)>.code-workspace` */
 function workspaceFileFor(context, root) {
   const id = crypto.createHash('sha1').update(root).digest('hex').slice(0, 8);
   const name = path.basename(root).replace(/[^\w.-]+/g, '_');
-  return path.join(context.globalStorageUri.fsPath, 'workspaces', `${name}-${id}.code-workspace`);
+  return path.join(workspacesDir(context), `${name}-${id}.code-workspace`);
 }
 
 const isOurWorkspaceFile = (context, uri) =>
-  uri.scheme === 'file' && uri.fsPath.startsWith(path.join(context.globalStorageUri.fsPath, 'workspaces'));
+  uri.scheme === 'file' && uri.fsPath.startsWith(workspacesDir(context));
 
 /**
  * Creates or updates our generated workspace file: repo settings mirrored + worktree colors.
@@ -330,32 +378,56 @@ async function syncWorkspaceFile(context, file, root, keys) {
   }
 
   let repo = {};
+  const repoFile = path.join(root, '.vscode', 'settings.json');
   if (cfg.get('mirrorRepoSettings', true)) {
     try {
-      repo = parseJsonc(fs.readFileSync(path.join(root, '.vscode', 'settings.json'), 'utf8'));
+      repo = parseJsonc(fs.readFileSync(repoFile, 'utf8'));
+      lastRepoError = null;
     } catch (err) {
-      // Missing file: nothing to mirror. Invalid JSON (e.g. mid-edit): keep the last good mirror.
-      if (err.code !== 'ENOENT') return;
+      if (err.code === 'ENOENT') {
+        log(`No ${repoFile}, nothing to mirror.`);
+      } else {
+        // Invalid JSON (e.g. mid-edit): keep the last good mirror, but say so.
+        log(`Could not read ${repoFile}: ${err.message}. Keeping the last mirrored settings.`);
+        if (lastRepoError !== err.message) {
+          lastRepoError = err.message;
+          vscode.window
+            .showWarningMessage(`Worktree Colors: couldn't read the repo's .vscode/settings.json (${err.message}).`, 'Show Log')
+            .then((pick) => pick && output?.show());
+        }
+        return;
+      }
     }
+  } else {
+    log('Mirroring is off (worktreeColors.mirrorRepoSettings).');
   }
 
-  const stateKey = MIRROR_PREFIX + file;
+  // What was mirrored last time is stored in the file itself (older versions: in globalState).
+  const prevMirrored = data.worktreeColors?.mirrored ?? context.globalState.get(MIRROR_PREFIX + file, []);
   const { settings, mirrored } = buildWorkspaceSettings(
     data.settings,
     repo,
-    context.globalState.get(stateKey, []),
+    prevMirrored,
     keys,
     cfg.get('replaceRepoColors', true)
   );
   data.folders = [{ path: root }];
   data.settings = settings;
+  data.worktreeColors = { mirrored };
+
+  const overrides = Object.keys(settings).filter(
+    (k) => k !== CC && (!(k in repo) || JSON.stringify(settings[k]) !== JSON.stringify(repo[k]))
+  );
+  log(
+    `Synced ${file}\n  mirrored ${Object.keys(repo).length} key(s) from ${repoFile}` +
+      (overrides.length ? `\n  local overrides: ${overrides.join(', ')}` : '')
+  );
 
   const after = JSON.stringify(data, null, 2) + '\n';
   if (after !== before) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, after);
   }
-  await context.globalState.update(stateKey, mirrored);
 }
 
 let offeredReopen = false;
@@ -399,8 +471,15 @@ async function apply(context, { clear = false } = {}) {
 // ---------------------------------------------------------------------------
 
 /** @param {vscode.ExtensionContext} context */
+/** @type {vscode.OutputChannel | undefined} */
+let output;
+let lastRepoError = null;
+const log = (msg) => output?.appendLine(`[${new Date().toLocaleTimeString()}] ${msg}`);
+
 function activate(context) {
-  const run = (opts) => apply(context, opts).catch((err) => console.error('[worktree-colors]', err));
+  output = vscode.window.createOutputChannel('Worktree Colors');
+  context.subscriptions.push(output, vscode.commands.registerCommand('worktreeColors.showLog', () => output?.show()));
+  const run = (opts) => apply(context, opts).catch((err) => log(`Error: ${err.stack || err}`));
 
   let timer;
   const scheduleRun = () => {
@@ -466,6 +545,20 @@ function activate(context) {
       if (keys) vscode.window.showInformationMessage(`Worktree color for ${keys.__key}: ${keys.__css}`);
     }),
     vscode.commands.registerCommand('worktreeColors.clear', () => run({ clear: true })),
+    vscode.commands.registerCommand('worktreeColors.cleanup', () => {
+      const removed = cleanupStaleWorkspaces(workspacesDir(context), vscode.workspace.workspaceFile?.fsPath);
+      vscode.window.showInformationMessage(
+        removed.length
+          ? `Worktree Colors: removed ${removed.length} workspace file(s) of deleted worktrees.`
+          : 'Worktree Colors: nothing to clean up.'
+      );
+    }),
+    vscode.commands.registerCommand('worktreeColors.revealWorkspaces', () => {
+      const dir = workspacesDir(context);
+      fs.mkdirSync(dir, { recursive: true });
+      const target = vscode.workspace.workspaceFile ?? vscode.Uri.file(dir);
+      vscode.commands.executeCommand('revealFileInOS', target);
+    }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('worktreeColors')) run();
     }),
@@ -476,6 +569,14 @@ function activate(context) {
   );
 
   run();
+
+  // Housekeeping: drop workspace files of worktrees that were removed (e.g. by `wt remove`).
+  if (vscode.workspace.getConfiguration('worktreeColors').get('autoCleanup', true)) {
+    const t = setTimeout(() => {
+      cleanupStaleWorkspaces(workspacesDir(context), vscode.workspace.workspaceFile?.fsPath);
+    }, 5000);
+    context.subscriptions.push({ dispose: () => clearTimeout(t) });
+  }
 }
 
 function deactivate() {}
@@ -483,5 +584,5 @@ function deactivate() {}
 module.exports = {
   activate,
   deactivate,
-  _test: { oklchToHex, colorFor, merge, parseJsonc, buildWorkspaceSettings },
+  _test: { oklchToHex, colorFor, merge, parseJsonc, buildWorkspaceSettings, cleanupStaleWorkspaces },
 };
