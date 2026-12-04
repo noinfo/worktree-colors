@@ -81,11 +81,6 @@
           "scope": "application",
           "description": "Mirror the repo's shared .vscode/settings.json into the generated workspace file and keep it in sync, so window-level shared settings still apply."
         },
-        "worktreeColors.replaceRepoColors": {
-          "type": "boolean", "default": true,
-          "scope": "application",
-          "markdownDescription": "Remove every color key this extension manages (for example leftovers from Peacock) from the repo's mirrored `workbench.colorCustomizations`, even for targets that aren't enabled. Other repo color customizations are kept."
-        },
         "worktreeColors.autoCleanup": {
           "type": "boolean", "default": true,
           "scope": "application",

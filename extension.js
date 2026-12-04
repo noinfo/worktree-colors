@@ -10,8 +10,7 @@ const CC = 'workbench.colorCustomizations';
 const UNKNOWN = Symbol('unknown');
 
 /**
- * Which colorCustomizations keys each target controls. Covers every key Peacock writes,
- * so leftovers from it can't bleed through.
+ * Which colorCustomizations keys each target controls.
  * `c` = { base, accent, dark, badge } where each is { bg, fg }.
  */
 const TARGETS = {
@@ -244,14 +243,12 @@ function merge(existing, keys) {
 
 /**
  * Builds the workspace file's `settings`:
- *  - every key from the repo's .vscode/settings.json is mirrored (repo wins),
+ *  - every key from the repo's .vscode/settings.json is mirrored,
  *  - keys mirrored last time but since removed from the repo are dropped,
- *  - keys added locally to the workspace file (not from the repo) are kept,
- *  - the worktree colors are layered on top of the repo's own colorCustomizations; with
- *    `replaceRepoColors`, every key this extension manages (e.g. Peacock leftovers) is first
- *    removed from the repo's colors, even for targets that aren't enabled.
+ *  - keys added or changed locally in the workspace file are kept and win over the repo,
+ *  - the worktree colors are layered on top of the repo's own colorCustomizations, if any.
  */
-function buildWorkspaceSettings(current, repo, prevMirrored, colorKeys, replaceRepoColors = true) {
+function buildWorkspaceSettings(current, repo, prevMirrored, colorKeys) {
   const cur = current || {};
   // Older versions only stored the mirrored key names; their values are unknown.
   const prev = Array.isArray(prevMirrored)
@@ -268,10 +265,9 @@ function buildWorkspaceSettings(current, repo, prevMirrored, colorKeys, replaceR
   }
   const next = Object.assign({}, repo, local);
 
-  // Colors: the repo's colors (minus managed keys if replaceRepoColors), or local ones if the repo
-  // has none; worktree colors always on top.
+  // Colors: the repo's colors, or local ones if the repo has none; worktree colors always on top.
   let base;
-  if (CC in repo) base = replaceRepoColors ? merge(repo[CC], null) : { ...repo[CC] };
+  if (CC in repo) base = { ...repo[CC] };
   else base = CC in prev ? {} : merge(cur[CC], null);
   const colors = { ...base, ...colorsOnly(colorKeys) };
   delete next[CC]; // re-added last so the file's key order is stable between syncs
@@ -408,8 +404,7 @@ async function syncWorkspaceFile(context, file, root, keys) {
     data.settings,
     repo,
     prevMirrored,
-    keys,
-    cfg.get('replaceRepoColors', true)
+    keys
   );
   data.folders = [{ path: root }];
   data.settings = settings;

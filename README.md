@@ -29,7 +29,7 @@ When a folder is opened through a workspace file, VS Code only reads the folder'
 
 - Every key in `.vscode/settings.json` is copied.
 - The file is watched. Edits, pulls and branch switches are synced within a moment, and keys removed from the repo are removed from the workspace too.
-- If the repo defines its own `workbench.colorCustomizations`, the worktree colors are layered on top. With `replaceRepoColors` (on by default), every key this extension manages is removed from the repo's colors first. Leftovers from tools like Peacock then don't show, even on parts you haven't targeted. Unrelated color customizations are kept.
+- If the repo defines its own `workbench.colorCustomizations`, the worktree colors are layered on top.
 - If `.vscode/settings.json` is temporarily invalid JSON (mid-edit), the last good copy is kept.
 
 To change a shared setting for everyone, edit `.vscode/settings.json` in the repo as usual. `launch.json`, `tasks.json` and `extensions.json` from the repo's `.vscode` folder keep working as before. To turn mirroring off, set `worktreeColors.mirrorRepoSettings` to `false`.
@@ -116,7 +116,6 @@ code --install-extension worktree-colors-0.6.1.vsix
 | `worktreeColors.targets` | `["border", "titleBar"]` | `border`, `titleBar`, `statusBar` (bottom), `activityBar` (left/top) |
 | `worktreeColors.colorMainWorktree` | `false` | also color the main checkout |
 | `worktreeColors.mirrorRepoSettings` | `true` | keep the repo's `.vscode/settings.json` in sync |
-| `worktreeColors.replaceRepoColors` | `true` | drop managed keys (e.g. Peacock leftovers) from the repo's colors |
 | `worktreeColors.storage` | `workspaceFile` | or `folderSettings` |
 | `worktreeColors.autoCleanup` | `true` | delete workspace files of removed worktrees on startup |
 | `worktreeColors.autoReopen` | `true` | reopen automatically vs. ask |
