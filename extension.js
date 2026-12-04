@@ -5,9 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const SEED_PREFIX = 'worktreeColors.seed:';
-const MIRROR_PREFIX = 'worktreeColors.mirrored:';
 const CC = 'workbench.colorCustomizations';
-const UNKNOWN = Symbol('unknown');
 
 /**
  * Which colorCustomizations keys each target controls.
@@ -250,10 +248,7 @@ function merge(existing, keys) {
  */
 function buildWorkspaceSettings(current, repo, prevMirrored, colorKeys) {
   const cur = current || {};
-  // Older versions only stored the mirrored key names; their values are unknown.
-  const prev = Array.isArray(prevMirrored)
-    ? Object.fromEntries(prevMirrored.map((k) => [k, UNKNOWN]))
-    : prevMirrored || {};
+  const prev = prevMirrored || {};
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   // Local overrides: keys added to the workspace file by hand (or via the "Workspace" settings tab),
@@ -261,7 +256,7 @@ function buildWorkspaceSettings(current, repo, prevMirrored, colorKeys) {
   const local = {};
   for (const [k, v] of Object.entries(cur)) {
     if (k === CC) continue;
-    if (!(k in prev) || (prev[k] !== UNKNOWN && !same(v, prev[k]))) local[k] = v;
+    if (!(k in prev) || !same(v, prev[k])) local[k] = v;
   }
   const next = Object.assign({}, repo, local);
 
@@ -352,13 +347,13 @@ function workspaceFileFor(context, root) {
 }
 
 const isOurWorkspaceFile = (context, uri) =>
-  uri.scheme === 'file' && uri.fsPath.startsWith(workspacesDir(context));
+  uri.scheme === 'file' && uri.fsPath.startsWith(workspacesDir(context) + path.sep);
 
 /**
  * Creates or updates our generated workspace file: repo settings mirrored + worktree colors.
  * Only writes when something changed; VS Code reloads the file by itself.
  */
-async function syncWorkspaceFile(context, file, root, keys) {
+async function syncWorkspaceFile(file, root, keys) {
   const cfg = vscode.workspace.getConfiguration('worktreeColors');
 
   /** @type {any} */
@@ -398,17 +393,16 @@ async function syncWorkspaceFile(context, file, root, keys) {
     log('Mirroring is off (worktreeColors.mirrorRepoSettings).');
   }
 
-  // What was mirrored last time is stored in the file itself (older versions: in globalState).
-  const prevMirrored = data.worktreeColors?.mirrored ?? context.globalState.get(MIRROR_PREFIX + file, []);
-  const { settings, mirrored } = buildWorkspaceSettings(
-    data.settings,
-    repo,
-    prevMirrored,
-    keys
-  );
+  // What was mirrored last time is stored in the file itself.
+  const { settings, mirrored } = buildWorkspaceSettings(data.settings, repo, data.worktreeColors?.mirrored, keys);
   data.folders = [{ path: root }];
   data.settings = settings;
   data.worktreeColors = { mirrored };
+
+  const after = JSON.stringify(data, null, 2) + '\n';
+  if (after === before) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, after);
 
   const overrides = Object.keys(settings).filter(
     (k) => k !== CC && (!(k in repo) || JSON.stringify(settings[k]) !== JSON.stringify(repo[k]))
@@ -417,12 +411,6 @@ async function syncWorkspaceFile(context, file, root, keys) {
     `Synced ${file}\n  mirrored ${Object.keys(repo).length} key(s) from ${repoFile}` +
       (overrides.length ? `\n  local overrides: ${overrides.join(', ')}` : '')
   );
-
-  const after = JSON.stringify(data, null, 2) + '\n';
-  if (after !== before) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, after);
-  }
 }
 
 let offeredReopen = false;
@@ -436,7 +424,7 @@ async function apply(context, { clear = false } = {}) {
 
   if (wsFile) {
     // Our generated workspace: we own the file, so sync it directly (repo settings + colors).
-    if (info && isOurWorkspaceFile(context, wsFile)) return syncWorkspaceFile(context, wsFile.fsPath, info.root, keys);
+    if (info && isOurWorkspaceFile(context, wsFile)) return syncWorkspaceFile(wsFile.fsPath, info.root, keys);
     // A workspace file of the user's own: just put the colors in it.
     return applyToWorkspace(keys);
   }
@@ -447,7 +435,7 @@ async function apply(context, { clear = false } = {}) {
   // Default: never touch the repo's .vscode/settings.json. Hop into a generated workspace file instead.
   if (!keys || !info) return;
   const file = workspaceFileFor(context, info.root);
-  await syncWorkspaceFile(context, file, info.root, keys);
+  await syncWorkspaceFile(file, info.root, keys);
   const uri = vscode.Uri.file(file);
   if (cfg.get('autoReopen', true)) {
     await vscode.commands.executeCommand('vscode.openFolder', uri, { forceReuseWindow: true });
@@ -465,12 +453,12 @@ async function apply(context, { clear = false } = {}) {
 // Activation
 // ---------------------------------------------------------------------------
 
-/** @param {vscode.ExtensionContext} context */
 /** @type {vscode.OutputChannel | undefined} */
 let output;
 let lastRepoError = null;
 const log = (msg) => output?.appendLine(`[${new Date().toLocaleTimeString()}] ${msg}`);
 
+/** @param {vscode.ExtensionContext} context */
 function activate(context) {
   output = vscode.window.createOutputChannel('Worktree Colors');
   context.subscriptions.push(output, vscode.commands.registerCommand('worktreeColors.showLog', () => output?.show()));
