@@ -54,7 +54,7 @@ One file per worktree, named `<worktree folder>-<8 hex chars of sha1(worktree pa
 | Linux | `~/.config/Code/User/globalStorage/local.worktree-colors/workspaces/` |
 | Windows | `%APPDATA%\Code\User\globalStorage\local.worktree-colors\workspaces\` |
 
-(Use `Code - Insiders` instead of `Code` for Insiders.) **Worktree Colors: Reveal Workspace Files** opens the folder. From inside a worktree window, **Workspaces: Open Workspace Configuration File** opens that worktree's file directly.
+(Use `Code - Insiders` instead of `Code` for Insiders.) **Worktree Colors: Reveal Workspace Files**, or the link under the `worktreeColors.storage` setting, opens the folder in Finder, Explorer or your file manager. From inside a worktree window, **Workspaces: Open Workspace Configuration File** opens that worktree's file directly.
 
 Besides `folders` and `settings`, each file has a `worktreeColors.mirrored` block. It records what was copied from the repo last time, which is how local overrides are recognized. Don't edit it.
 

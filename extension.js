@@ -539,7 +539,8 @@ function activate(context) {
     vscode.commands.registerCommand('worktreeColors.revealWorkspaces', () => {
       const dir = workspacesDir(context);
       fs.mkdirSync(dir, { recursive: true });
-      const target = vscode.workspace.workspaceFile ?? vscode.Uri.file(dir);
+      const ws = vscode.workspace.workspaceFile;
+      const target = ws && isOurWorkspaceFile(context, ws) ? ws : vscode.Uri.file(dir);
       vscode.commands.executeCommand('revealFileInOS', target);
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {

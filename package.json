@@ -74,7 +74,7 @@
             "Reopen each worktree through a generated .code-workspace file kept in the extension's own storage. The repo's .vscode folder is never touched.",
             "Write the colors to the worktree's .vscode/settings.json (only if that file is not shared)."
           ],
-          "description": "Where the per-worktree colors are stored."
+          "markdownDescription": "Where the per-worktree colors are stored.\n\n[Open the folder with the generated workspace files](command:worktreeColors.revealWorkspaces)"
         },
         "worktreeColors.mirrorRepoSettings": {
           "type": "boolean", "default": true,
