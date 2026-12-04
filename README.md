@@ -86,14 +86,14 @@ If you'd rather not have the reopen, set `worktreeColors.autoReopen` to `false` 
 ## Install (no build step)
 
 ```sh
-cp -r worktree-colors ~/.vscode/extensions/local.worktree-colors-0.6.1
+cp -r worktree-colors ~/.vscode/extensions/local.worktree-colors-0.7.0
 ```
 
 or package it as a `.vsix`:
 
 ```sh
 cd worktree-colors && npx @vscode/vsce package --allow-missing-repository
-code --install-extension worktree-colors-0.6.1.vsix
+code --install-extension worktree-colors-0.7.0.vsix
 ```
 
 ## Commands

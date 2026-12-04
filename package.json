@@ -2,7 +2,7 @@
   "name": "worktree-colors",
   "displayName": "Worktree Colors",
   "description": "Gives every git worktree its own OKLCH-based window border / title bar color without touching the repo's .vscode folder.",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "publisher": "local",
   "license": "MIT",
   "engines": { "vscode": "^1.80.0" },
